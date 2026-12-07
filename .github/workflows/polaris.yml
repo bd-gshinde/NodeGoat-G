@@ -1,4 +1,4 @@
-name: Integrations Scan.
+name: Integrations Scan
 on:
   push:
     branches: [main, master, develop, stage, release]
