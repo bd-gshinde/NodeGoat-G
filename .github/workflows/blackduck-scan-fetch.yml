@@ -1,15 +1,3 @@
-# Black Duck Claude plugin: scan and fetch in CI (outer loop).
-#
-# Runs /blackduck:scan and then /blackduck:fetch with Claude in non-interactive
-# mode, on the self-hosted runner on this Mac, and uploads result.md as an artifact.
-# It does not change code, commit, push, or change issues in Polaris.
-#
-# Secrets (repo Settings > Secrets and variables > Actions > Secrets):
-#   POLARIS_ACCESS_TOKEN, ANTHROPIC_AUTH_TOKEN
-# Variables (same page, Variables tab):
-#   POLARIS_SERVER_URL, ANTHROPIC_BASE_URL, POLARIS_APP_NAME, POLARIS_PROJECT_NAME,
-#   BLACKDUCK_PLUGIN_DIR (path to plugins/blackduck on the runner Mac)
-
 name: Black Duck scan and fetch
 
 on:
