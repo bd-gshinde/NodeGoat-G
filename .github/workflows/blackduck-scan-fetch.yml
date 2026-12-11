@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   scan-fetch:
-    runs-on: [self-hosted, macOS, X64]
+    runs-on: self-hosted
     env:
       POLARIS_SERVER_URL: ${{ vars.POLARIS_SERVER_URL }}
       POLARIS_ACCESS_TOKEN: ${{ secrets.POLARIS_ACCESS_TOKEN }}
