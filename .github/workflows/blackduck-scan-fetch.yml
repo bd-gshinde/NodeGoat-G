@@ -1,0 +1,103 @@
+# Black Duck Claude plugin: scan and fetch in CI (outer loop).
+#
+# Runs /blackduck:scan and then /blackduck:fetch with Claude in non-interactive
+# mode, on the self-hosted runner on this Mac, and uploads result.md as an artifact.
+# It does not change code, commit, push, or change issues in Polaris.
+#
+# Secrets (repo Settings > Secrets and variables > Actions > Secrets):
+#   POLARIS_ACCESS_TOKEN, ANTHROPIC_AUTH_TOKEN
+# Variables (same page, Variables tab):
+#   POLARIS_SERVER_URL, ANTHROPIC_BASE_URL, POLARIS_APP_NAME, POLARIS_PROJECT_NAME,
+#   BLACKDUCK_PLUGIN_DIR (path to plugins/blackduck on the runner Mac)
+
+name: Black Duck scan and fetch
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan-fetch:
+    runs-on: [self-hosted, macOS, X64]
+    env:
+      POLARIS_SERVER_URL: ${{ vars.POLARIS_SERVER_URL }}
+      POLARIS_ACCESS_TOKEN: ${{ secrets.POLARIS_ACCESS_TOKEN }}
+      ANTHROPIC_AUTH_TOKEN: ${{ secrets.ANTHROPIC_AUTH_TOKEN }}
+      ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
+      POLARIS_APP_NAME: ${{ vars.POLARIS_APP_NAME }}
+      POLARIS_PROJECT_NAME: ${{ vars.POLARIS_PROJECT_NAME }}
+      BLACKDUCK_PLUGIN_DIR: ${{ vars.BLACKDUCK_PLUGIN_DIR }}
+    steps:
+      - name: Checkout (full history for the diff)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check tools and variables
+        shell: bash
+        run: |
+          # The runner shell does not load nvm or .zshrc, so set PATH explicitly.
+          export PATH="$HOME/.nvm/versions/node/v24.11.1/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+          command -v claude >/dev/null || { echo "claude not found on PATH"; exit 1; }
+          for v in POLARIS_SERVER_URL POLARIS_ACCESS_TOKEN ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL POLARIS_APP_NAME POLARIS_PROJECT_NAME BLACKDUCK_PLUGIN_DIR; do
+            [ -n "${!v}" ] || { echo "MISSING variable: $v"; exit 1; }
+          done
+          test -d "$BLACKDUCK_PLUGIN_DIR" || { echo "plugin folder not found: $BLACKDUCK_PLUGIN_DIR"; exit 1; }
+
+      - name: Work out the commits to compare
+        shell: bash
+        run: |
+          if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ] || [ -z "${{ github.event.before }}" ]; then
+            BASE_REF=$(git rev-parse HEAD~1)
+          else
+            BASE_REF="${{ github.event.before }}"
+          fi
+          echo "BASE_REF=$BASE_REF" >> "$GITHUB_ENV"
+          echo "Comparing $BASE_REF to HEAD"
+          git diff --name-only --relative "$BASE_REF...HEAD" | tee changed-files.txt
+          echo "Files to scan: $(wc -l < changed-files.txt | tr -d ' ')"
+
+      - name: Scan (Claude plugin)
+        shell: bash
+        run: |
+          export PATH="$HOME/.nvm/versions/node/v24.11.1/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+          claude -p "/blackduck:scan $POLARIS_APP_NAME $POLARIS_PROJECT_NAME, and compare against git reference $BASE_REF (git diff $BASE_REF...HEAD)" --plugin-dir "$BLACKDUCK_PLUGIN_DIR" --allowedTools "Bash,Read,mcp__plugin_blackduck_black-duck,mcp__plugin_blackduck_polaris" --output-format text --max-turns 40 > scan.md
+
+      - name: Fetch (Claude plugin)
+        shell: bash
+        run: |
+          export PATH="$HOME/.nvm/versions/node/v24.11.1/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+          claude -p "/blackduck:fetch" --plugin-dir "$BLACKDUCK_PLUGIN_DIR" --allowedTools "Bash,Read,mcp__plugin_blackduck_black-duck,mcp__plugin_blackduck_polaris" --output-format text --max-turns 40 > fetch.md
+
+      - name: Build result.md
+        shell: bash
+        run: |
+          {
+            echo "# Black Duck scan and fetch"
+            echo
+            echo "Project: $POLARIS_APP_NAME / $POLARIS_PROJECT_NAME"
+            echo "Commit: ${GITHUB_SHA::8}"
+            echo
+            echo "## Scan"
+            echo
+            cat scan.md
+            echo
+            echo "## Fetch"
+            echo
+            cat fetch.md
+          } > result.md
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackduck-scan-fetch
+          path: |
+            result.md
+            scan.md
+            fetch.md
+            changed-files.txt
+          retention-days: 14
